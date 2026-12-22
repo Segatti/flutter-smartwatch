@@ -37,8 +37,9 @@ FlutterWatch account. See its [setup guide](https://github.com/flutterwatch/flut
 For an Intel Mac, the manual **Smartwatch watchOS demo** GitHub Actions
 workflow can run on a GitHub-hosted Apple Silicon Mac. Add the workflow to the
 default branch of a repository where you can run Actions; then choose the
-workflow under Actions and select the branch to run. The workflow checks out
-FlutterWatch at commit
+workflow under Actions and select the branch to run. If GitHub cannot provide
+a `macos-26` runner, choose `macos-15` as the runner input; that image uses
+Xcode 26.3 for watchOS. The workflow checks out FlutterWatch at commit
 `8ac2b2f972aed0fac9201a56c86b535312b46609`, creates a temporary watchOS app,
 copies this example, runs its widget tests, and attempts a simulator build and
 launch. It requires an available watchOS simulator runtime on the runner and

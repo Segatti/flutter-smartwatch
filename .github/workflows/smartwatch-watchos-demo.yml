@@ -2,13 +2,22 @@ name: Smartwatch watchOS demo
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Apple Silicon runner image
+        type: choice
+        required: true
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
 
 permissions:
   contents: read
 
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 90
     env:
       FLUTTERWATCH_REVISION: 8ac2b2f972aed0fac9201a56c86b535312b46609
@@ -17,6 +26,12 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
+
+      - name: Select Xcode on macOS 15
+        if: ${{ inputs.runner == 'macos-15' }}
+        run: |
+          test -d /Applications/Xcode_26.3.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Set up the pinned FlutterWatch toolchain
         run: |
