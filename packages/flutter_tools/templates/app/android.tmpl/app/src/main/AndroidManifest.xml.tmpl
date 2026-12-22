@@ -1,8 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+{{#wearos}}
+    <uses-feature android:name="android.hardware.type.watch" />
+{{/wearos}}
     <application
         android:label="{{projectName}}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+{{#wearos}}
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
+{{/wearos}}
         <activity
             android:name=".MainActivity"
             android:exported="true"

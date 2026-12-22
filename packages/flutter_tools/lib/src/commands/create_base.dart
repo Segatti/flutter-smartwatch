@@ -113,13 +113,14 @@ mixin CreateBase<C extends FlutterCommandContext> on FlutterCommand<C> {
     ArgParser? parser,
     String? customHelp,
     required Map<String, String> allowedHelp,
+    List<String> additionalPlatforms = const <String>[],
   }) {
     (parser ?? argParser).addMultiOption(
       'platforms',
       help: customHelp ?? _kDefaultPlatformArgumentHelp,
       aliases: <String>['platform'],
       defaultsTo: <String>[..._kAvailablePlatforms],
-      allowed: <String>[...kAllCreatePlatforms],
+      allowed: <String>[...kAllCreatePlatforms, ...additionalPlatforms],
       allowedHelp: allowedHelp,
     );
   }

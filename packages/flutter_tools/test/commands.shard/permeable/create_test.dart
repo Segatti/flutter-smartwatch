@@ -912,6 +912,91 @@ void main() {
     expect(actualContents.contains('useAndroidX'), true);
   });
 
+  test('creates a standalone Wear OS app', () async {
+    final CommandRunner<void> runner = _createCommandRunner(createCreateCommand());
+    await runner.run(<String>['create', '--no-pub', '--platforms=wearos', projectDir.path]);
+
+    final File manifest = localFs.file(
+      localFs.path.join(projectDir.path, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+    );
+    final String contents = manifest.readAsStringSync();
+    expect(contents, contains('android:name="android.hardware.type.watch"'));
+    expect(contents, contains('android:name="com.google.android.wearable.standalone"'));
+    expect(contents, contains('android:value="true"'));
+    final String main = projectDir.childDirectory('lib').childFile('main.dart').readAsStringSync();
+    expect(main, contains('body: SafeArea('));
+    expect(projectDir.childDirectory('ios'), isNot(exists));
+
+    manifest.writeAsStringSync('$contents\n<!-- Existing customization -->\n');
+    final CommandRunner<void> repeatRunner = _createCommandRunner(createCreateCommand());
+    await repeatRunner.run(<String>['create', '--no-pub', '--platforms=wearos', projectDir.path]);
+    expect(manifest.readAsStringSync(), contains('<!-- Existing customization -->'));
+  });
+
+  test('rejects incompatible Wear OS platform selections', () async {
+    final CommandRunner<void> runner = _createCommandRunner(createCreateCommand());
+    await expectLater(
+      runner.run(<String>['create', '--no-pub', '--platforms=android,wearos', projectDir.path]),
+      throwsToolExit(message: 'Wear OS and Android cannot share the same Android project'),
+    );
+    expect(projectDir, isNot(exists));
+  });
+
+  test('Wear OS is limited to app templates and requires Android support', () async {
+    final CommandRunner<void> pluginRunner = _createCommandRunner(createCreateCommand());
+    await expectLater(
+      pluginRunner.run(<String>[
+        'create',
+        '--no-pub',
+        '--template=plugin',
+        '--platforms=wearos',
+        projectDir.path,
+      ]),
+      throwsToolExit(message: 'wearos platform is only supported for the app template'),
+    );
+    final CommandRunner<void> disabledRunner = _createCommandRunner(
+      createCreateCommand(featureFlags: TestFeatureFlags(isAndroidEnabled: false)),
+    );
+    await expectLater(
+      disabledRunner.run(<String>['create', '--no-pub', '--platforms=wearos', projectDir.path]),
+      throwsToolExit(message: 'Wear OS requires Android support'),
+    );
+    expect(projectDir, isNot(exists));
+  });
+
+  test('reports that watchOS is not implemented before creating files', () async {
+    final CommandRunner<void> runner = _createCommandRunner(createCreateCommand());
+    await expectLater(
+      runner.run(<String>['create', '--no-pub', '--platforms=wearos,watchos', projectDir.path]),
+      throwsToolExit(message: 'watchOS support is not available yet'),
+    );
+    expect(projectDir, isNot(exists));
+  });
+
+  test('does not silently convert an existing Android app to Wear OS', () async {
+    final CommandRunner<void> firstRunner = _createCommandRunner(createCreateCommand());
+    await firstRunner.run(<String>['create', '--no-pub', '--platforms=android', projectDir.path]);
+    final File manifest = localFs.file(
+      localFs.path.join(projectDir.path, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+    );
+    final String original = manifest.readAsStringSync();
+    expect(original, isNot(contains('android.hardware.type.watch')));
+    expect(original, isNot(contains('com.google.android.wearable.standalone')));
+    final String androidMain = projectDir
+        .childDirectory('lib')
+        .childFile('main.dart')
+        .readAsStringSync();
+    expect(androidMain, contains('You have pushed the button this many times:'));
+    manifest.writeAsStringSync('$original\n<!-- android.hardware.type.watch -->\n');
+    final String customized = manifest.readAsStringSync();
+    final CommandRunner<void> secondRunner = _createCommandRunner(createCreateCommand());
+    await expectLater(
+      secondRunner.run(<String>['create', '--no-pub', '--platforms=wearos', projectDir.path]),
+      throwsToolExit(message: 'already has an Android manifest'),
+    );
+    expect(manifest.readAsStringSync(), customized);
+  });
+
   test('flutter create --platforms appends platforms to existing .metadata', () async {
     // The revisions written to .metadata must look like git hashes; a purely
     // numeric revision would be parsed back as a number by YAML and rejected

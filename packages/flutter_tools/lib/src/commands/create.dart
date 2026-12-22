@@ -5,6 +5,7 @@
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
+import 'package:xml/xml.dart';
 import 'package:yaml/yaml.dart';
 
 import '../android/gradle_utils.dart' as gradle;
@@ -133,10 +134,13 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
     };
     platformsAllowedHelp['darwin'] =
         'A shared platform for iOS and macOS. (only supported for plugins)';
+    platformsAllowedHelp['wearos'] = 'A standalone Wear OS application. (app template only)';
+    platformsAllowedHelp['watchos'] = 'Not available yet.';
     addPlatformsOptions(
       parser: argParser,
       customHelp: kPlatformHelp,
       allowedHelp: platformsAllowedHelp,
+      additionalPlatforms: const <String>['wearos', 'watchos'],
     );
 
     final List<ParsedFlutterTemplateType> enabledTemplates =
@@ -383,6 +387,31 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
     final generatePackage = template == FlutterTemplateType.package;
 
     final List<String> platforms = stringsArg('platforms');
+    final bool wearosRequested = platforms.contains('wearos');
+    if (platforms.contains('watchos')) {
+      throwToolExit(
+        'watchOS support is not available yet in this Flutter checkout. '
+        'For the separate FlutterWatch toolchain and its requirements, see '
+        'https://github.com/flutterwatch/flutter-watchos.',
+        exitCode: 2,
+      );
+    }
+    if (wearosRequested && template != FlutterTemplateType.app) {
+      throwToolExit('The wearos platform is only supported for the app template.', exitCode: 2);
+    }
+    if (wearosRequested && platforms.contains('android')) {
+      throwToolExit(
+        'Wear OS and Android cannot share the same Android project. '
+        'Create a separate Wear OS app using --platforms=wearos.',
+        exitCode: 2,
+      );
+    }
+    if (wearosRequested && !featureFlags.isAndroidEnabled) {
+      throwToolExit(
+        'Wear OS requires Android support. Run "flutter config --enable-android" and try again.',
+        exitCode: 2,
+      );
+    }
     // `--platforms` does not support module or package.
     if (argResults!.wasParsed('platforms') &&
         (generateModule || generatePackage || generateFfiPackage)) {
@@ -415,6 +444,20 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
 
     final bool overwrite = boolArg('overwrite');
     validateProjectDir(overwrite: overwrite);
+
+    if (wearosRequested && !overwrite) {
+      final File existingManifest = fs.file(
+        fs.path.join(projectDirPath, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'),
+      );
+      if (existingManifest.existsSync() && !_isWearOsManifest(existingManifest)) {
+        throwToolExit(
+          'This project already has an Android manifest at ${existingManifest.path}. '
+          'Create a separate Wear OS project, or use --overwrite to replace existing project '
+          'files, including lib/main.dart.',
+          exitCode: 2,
+        );
+      }
+    }
 
     if (boolArg('with-driver-test')) {
       logger.printWarning(
@@ -473,7 +516,8 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
           );
         }
       }
-      includeAndroid = featureFlags.isAndroidEnabled && platforms.contains('android');
+      includeAndroid =
+          featureFlags.isAndroidEnabled && (platforms.contains('android') || wearosRequested);
       includeWeb = featureFlags.isWebEnabled && platforms.contains('web');
       includeLinux = featureFlags.isLinuxEnabled && platforms.contains('linux');
       includeWindows = featureFlags.isWindowsEnabled && platforms.contains('windows');
@@ -524,6 +568,7 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
       kotlinVersion: gradle.templateKotlinGradlePluginVersion,
       gradleVersion: gradle.templateDefaultGradleVersion,
     );
+    templateContext['wearos'] = wearosRequested;
 
     final String relativeDirPath = fs.path.relative(projectDirPath);
     final bool creatingNewProject = !projectDir.existsSync() || projectDir.listSync().isEmpty;
@@ -1199,6 +1244,28 @@ Your $application code is in $relativeAppMain.
       originalWithSwiftPackageManager: originalWithSwiftPackageManager,
     );
   }
+}
+
+bool _isWearOsManifest(File manifest) {
+  final XmlDocument document;
+  try {
+    document = XmlDocument.parse(manifest.readAsStringSync());
+  } on XmlException {
+    return false;
+  } on FileSystemException {
+    throwToolExit('Could not read ${manifest.path}. Check the file permissions and try again.');
+  }
+  final List<XmlElement> roots = document.children.whereType<XmlElement>().toList();
+  if (roots.length != 1 || roots.single.name.local != 'manifest') {
+    return false;
+  }
+  return roots.single
+      .findElements('uses-feature')
+      .any(
+        (XmlElement element) =>
+            element.getAttribute('android:name') == 'android.hardware.type.watch' &&
+            element.getAttribute('android:required') != 'false',
+      );
 }
 
 // Determine what platforms are supported based on generated files.

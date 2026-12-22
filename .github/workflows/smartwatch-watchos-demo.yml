@@ -1,0 +1,90 @@
+name: Smartwatch watchOS demo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      FLUTTERWATCH_REVISION: 8ac2b2f972aed0fac9201a56c86b535312b46609
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up the pinned FlutterWatch toolchain
+        run: |
+          git clone --quiet https://github.com/flutterwatch/flutter-watchos.git "$RUNNER_TEMP/flutter-watchos"
+          git -C "$RUNNER_TEMP/flutter-watchos" checkout --quiet --detach "$FLUTTERWATCH_REVISION"
+          test "$(git -C "$RUNNER_TEMP/flutter-watchos" rev-parse HEAD)" = "$FLUTTERWATCH_REVISION"
+          echo "$RUNNER_TEMP/flutter-watchos/bin" >> "$GITHUB_PATH"
+
+      - name: Download the simulator engine
+        run: flutter-watchos precache
+
+      - name: Create and test the demo
+        run: |
+          cd "$RUNNER_TEMP"
+          flutter-watchos create --platforms=watchos smartwatch_demo
+          cp "$GITHUB_WORKSPACE/examples/smartwatch/lib/main.dart" smartwatch_demo/lib/main.dart
+          cp "$GITHUB_WORKSPACE/examples/smartwatch/test/widget_test.dart" smartwatch_demo/test/widget_test.dart
+          cd smartwatch_demo
+          flutter-watchos test
+
+      - name: Build for the watchOS simulator
+        working-directory: ${{ runner.temp }}/smartwatch_demo
+        run: |
+          flutter-watchos build watchos --simulator
+          test -d build/watchos/Debug-watchsimulator/Runner.app
+
+      - name: Start an Apple Watch simulator
+        run: |
+          selection="$(xcrun simctl list runtimes --json | python3 -c '
+          import json, re, sys
+          runtimes = [r for r in json.load(sys.stdin)["runtimes"]
+                      if r.get("platform") == "watchOS" and r.get("isAvailable")
+                      and tuple(map(int, r["version"].split("."))) >= (26,)]
+          runtimes.sort(key=lambda r: tuple(map(int, r["version"].split("."))), reverse=True)
+          for runtime in runtimes:
+              devices = [d for d in runtime.get("supportedDeviceTypes", [])
+                         if re.search(r"Apple Watch Series (?:[9]|[1-9][0-9]+) ", d["name"])]
+              if devices:
+                  print(runtime["identifier"], devices[-1]["identifier"])
+                  break
+          else:
+              sys.exit("No compatible watchOS simulator runtime and Apple Watch device type found.")
+          ')"
+          read -r runtime device <<< "$selection"
+          simulator="$(xcrun simctl create FlutterWatchDemo "$device" "$runtime")"
+          echo "WATCH_SIMULATOR_ID=$simulator" >> "$GITHUB_ENV"
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+
+      - name: Launch until the Dart VM service is available
+        timeout-minutes: 15
+        working-directory: ${{ runner.temp }}/smartwatch_demo
+        run: |
+          output="$RUNNER_TEMP/watchos-demo.log"
+          flutter-watchos run -d "$WATCH_SIMULATOR_ID" </dev/null >"$output" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 600); do
+            if grep -q 'Dart VM Service on .* is available at' "$output" || ! kill -0 "$pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          cat "$output"
+          grep -q 'Dart VM Service on .* is available at' "$output"
+
+      - name: Remove the test simulator
+        if: ${{ always() && env.WATCH_SIMULATOR_ID != '' }}
+        run: |
+          xcrun simctl shutdown "$WATCH_SIMULATOR_ID" || true
+          xcrun simctl delete "$WATCH_SIMULATOR_ID"

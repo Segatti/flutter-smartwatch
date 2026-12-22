@@ -13,6 +13,12 @@ import 'package:{{projectName}}/main.dart';
 {{^withPluginHook}}
 void main() {
   testWidgets('Counter increments smoke test', (WidgetTester tester) async {
+{{#wearos}}
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(192, 192);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+{{/wearos}}
     // Build our app and trigger a frame.
     await tester.pumpWidget(const MyApp());
 

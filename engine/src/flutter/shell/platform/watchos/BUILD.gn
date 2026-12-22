@@ -1,0 +1,23 @@
+# Copyright 2026 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# This is only the portable embedding core; it does not yet build a watchOS
+# engine binary or a watchOS application.
+source_set("watchos_engine") {
+  public = [
+    "watchos_embedder.h",
+    "watchos_engine.h",
+  ]
+  sources = [
+    "watchos_embedder.cc",
+    "watchos_engine.cc",
+  ]
+  public_deps = [ "//flutter/shell/platform/embedder:embedder_headers" ]
+}
+
+executable("watchos_engine_test") {
+  testonly = true
+  sources = [ "watchos_engine_test.cc" ]
+  deps = [ ":watchos_engine" ]
+}
